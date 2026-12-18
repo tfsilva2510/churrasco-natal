@@ -1,29 +1,43 @@
 import streamlit as st
-import pandas as pd # Biblioteca padrão para manipular tabelas e dados
-import os # Biblioteca para interagir com o sistema operacional (verificar se ficheiros existem)
+import pandas as pd
+import os
 from datetime import datetime
 
 # Configuração da página
 st.set_page_config(page_title="Churrasco de Natal", page_icon="🎄")
 
-# Nome do ficheiro onde vamos guardar os dados (formato CSV = planilha separada por vírgulas)
+# Nomes dos ficheiros de armazenamento
 ARQUIVO_DADOS = "dados_churrasco.csv"
+ARQUIVO_SENHA = "senha_admin.txt"
 
-# Função para carregar os dados existentes ou criar uma tabela vazia se for o primeiro acesso
+# --- FUNÇÕES DE SUPORTE ---
+
 def carregar_dados():
     if os.path.exists(ARQUIVO_DADOS):
         return pd.read_csv(ARQUIVO_DADOS)
     else:
-        # Cria uma tabela vazia com as colunas definidas
         return pd.DataFrame(columns=["Data_Hora", "Nome", "Presenca", "Opcao_Rateio", "Observacao"])
 
-# Cabeçalho
+# Função que lê a senha atual salva no servidor (ou define "natal2026" como padrão inicial)
+def obter_senha_atual():
+    if os.path.exists(ARQUIVO_SENHA):
+        with open(ARQUIVO_SENHA, "r", encoding="utf-8") as f:
+            return f.read().strip() # .strip() remove espaços ou quebras de linha acidentais
+    else:
+        return "natal2026" # Senha padrão da primeira vez que o site rodar
+
+# Função que salva a nova senha no ficheiro
+def salvar_nova_senha(nova_senha):
+    with open(ARQUIVO_SENHA, "w", encoding="utf-8") as f:
+        f.write(nova_senha.strip())
+
+# --- INTERFACE PRINCIPAL ---
+
 st.title("🥩 Churrasco de Natal - Noite de 24 🎄")
 st.write("Fala pessoal! Vamos reunir a galera na véspera de Natal para comer bem e celebrar.")
 
 st.divider()
 
-# Informações do Evento + Explicação da Votação
 st.subheader("📍 Informações e Logística")
 st.info("""
 * **Data:** 24 de Dezembro
@@ -43,10 +57,8 @@ st.subheader("🗳️ Confirme a presença e vote no formato")
 
 with st.form("formulario_churrasco"):
     nome = st.text_input("Seu Nome:")
-    
     vai_ir = st.selectbox("Você vai comparecer?", ["Sim, com certeza!", "Talvez", "Infelizmente não poderei"])
     
-    # st.radio cria botões de escolha única (ideal para votações)
     opcao_voto = st.radio(
         "Qual formato você prefere para a comida e bebida?",
         [
@@ -57,17 +69,13 @@ with st.form("formulario_churrasco"):
     )
     
     obs = st.text_input("Alguma sugestão de valor para a vaquinha ou observação? (Opcional)")
-    
     enviado = st.form_submit_button("Enviar Resposta e Voto")
 
     if enviado:
         if nome.strip() == "":
             st.error("⚠️ Por favor, digite o seu nome antes de enviar!")
         else:
-            # 1. Carrega a tabela atual
             df_atual = carregar_dados()
-            
-            # 2. Cria uma nova linha com os dados preenchidos agora
             nova_linha = pd.DataFrame([{
                 "Data_Hora": datetime.now().strftime("%d/%m %H:%M"),
                 "Nome": nome,
@@ -76,36 +84,70 @@ with st.form("formulario_churrasco"):
                 "Observacao": obs
             }])
             
-            # 3. Junta a tabela antiga com a nova linha (pd.concat) e salva no ficheiro CSV
             df_atualizado = pd.concat([df_atual, nova_linha], ignore_index=True)
             df_atualizado.to_csv(ARQUIVO_DADOS, index=False)
-            
             st.success(f"Boa, {nome}! Presença ('{vai_ir}') e voto registrados com sucesso!")
 
 st.divider()
 
-# Seção de Resultados em Tempo Real
+# Resultados em Tempo Real
 st.subheader("📊 Resultado Parcial da Votação")
-
-# Carrega os dados atualizados para exibir na tela
 df_resultados = carregar_dados()
 
-# Verifica se a tabela não está vazia
 if not df_resultados.empty:
-    # Filtra apenas quem marcou "Sim" ou "Talvez" para não contar voto de quem não vai
     df_validos = df_resultados[df_resultados["Presenca"] != "Infelizmente não poderei"]
-    
     if not df_validos.empty:
-        # Conta quantos votos cada opção recebeu
         contagem_votos = df_validos["Opcao_Rateio"].value_counts()
-        
-        # Cria um gráfico de barras automático com a contagem
         st.bar_chart(contagem_votos)
         
-        # Mostra quantas pessoas já confirmaram presença
         total_confirmados = len(df_resultados[df_resultados["Presenca"] == "Sim, com certeza!"])
         st.write(f"**Total de confirmados ('Sim'):** {total_confirmados} pessoa(s)")
     else:
         st.write("Ainda não há votos válidos de participantes confirmados.")
 else:
     st.write("Nenhum voto registrado ainda. Seja o primeiro a responder acima!")
+
+st.divider()
+
+# --- ÁREA DO ORGANIZADOR COM TROCA DE SENHA ---
+
+with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
+    senha_digitada = st.text_input("Digite a senha de administrador:", type="password")
+    
+    # Compara o que foi digitado com o que está guardado no ficheiro de senha
+    if senha_digitada == obter_senha_atual():
+        st.success("Acesso liberado!")
+        
+        # Cria duas abas internas para organizar melhor o painel
+        aba_lista, aba_config = st.tabs(["📋 Lista de Convidados", "🔑 Alterar Senha"])
+        
+        with aba_lista:
+            st.dataframe(df_resultados)
+            csv_download = df_resultados.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                label="📥 Baixar Lista Completa (CSV)",
+                data=csv_download,
+                file_name="lista_churrasco_natal.csv",
+                mime="text/csv"
+            )
+            
+        with aba_config:
+            st.write("Defina uma nova senha de acesso para este painel:")
+            # Formulário específico para troca de senha
+            with st.form("form_trocar_senha"):
+                nova_senha = st.text_input("Nova senha:", type="password")
+                confirma_senha = st.text_input("Confirme a nova senha:", type="password")
+                btn_salvar_senha = st.form_submit_button("Salvar Nova Senha")
+                
+                if btn_salvar_senha:
+                    if nova_senha.strip() == "":
+                        st.error("A senha não pode ficar em branco.")
+                    elif nova_senha != confirma_senha:
+                        st.error("As senhas não coincidem. Tente novamente.")
+                    else:
+                        salvar_nova_senha(nova_senha)
+                        st.success("✅ Senha alterada com sucesso! Use a nova senha no próximo acesso.")
+                        
+    elif senha_digitada != "":
+        st.error("Senha incorreta.")
+
