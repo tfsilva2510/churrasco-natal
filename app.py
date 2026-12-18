@@ -31,7 +31,8 @@ st.subheader("📍 Informações e Logística")
 st.info("""
 * **Data:** 24 de Dezembro
 * **Horário:** A partir das 20:00h
-* **Local:** Minha casa (Póvoa de Varzim)
+* **Local:** Rua Major Mota, nº 5, Apartamento 1º Esq - Póvoa de Varzim
+* **Como chegar:** [📍Abrir localização no Google Maps] https://maps.app.goo.gl/EDaSupitM6PT39Zw8
 
 **Como vamos dividir os custos? Vote abaixo na sua preferência:**
 1. **Vaquinha prévia (Valor fixo):** Estipulamos um valor por pessoa, juntamos o dinheiro antes e compramos o que der com o total arrecadado.
