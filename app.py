@@ -18,7 +18,6 @@ def carregar_dados():
     else:
         return pd.DataFrame(columns=["Data_Hora", "Nome", "Presenca", "Opcao_Rateio", "Observacao"])
 
-# Lê a senha atual salva no servidor (ou define "natal2026" como padrão inicial)
 def obter_senha_atual():
     if os.path.exists(ARQUIVO_SENHA):
         with open(ARQUIVO_SENHA, "r", encoding="utf-8") as f:
@@ -26,7 +25,6 @@ def obter_senha_atual():
     else:
         return "natal2026"
 
-# Salva a nova senha no ficheiro
 def salvar_nova_senha(nova_senha):
     with open(ARQUIVO_SENHA, "w", encoding="utf-8") as f:
         f.write(nova_senha.strip())
@@ -90,7 +88,8 @@ with st.form("formulario_churrasco"):
 
 st.divider()
 
-# Resultados em Tempo Real
+# --- RESULTADOS E LISTA PÚBLICA DE VOTOS ---
+
 st.subheader("📊 Resultado Parcial da Votação")
 df_resultados = carregar_dados()
 
@@ -104,6 +103,18 @@ if not df_resultados.empty:
         st.write(f"**Total de confirmados ('Sim'):** {total_confirmados} pessoa(s)")
     else:
         st.write("Ainda não há votos válidos de participantes confirmados.")
+        
+    st.subheader("👥 Quem já respondeu e o que votou")
+    
+    # Filtra apenas as colunas que queremos mostrar publicamente
+    df_publico = df_resultados[["Nome", "Presenca", "Opcao_Rateio"]].copy()
+    
+    # Renomeia as colunas para ficarem visualmente mais bonitas na tela
+    df_publico.columns = ["Convidado", "Presença", "Opção Escolhida"]
+    
+    # Exibe a tabela ocupando a largura total (use_container_width) e sem os números de linha (hide_index)
+    st.dataframe(df_publico, use_container_width=True, hide_index=True)
+    
 else:
     st.write("Nenhum voto registrado ainda. Seja o primeiro a responder acima!")
 
@@ -117,10 +128,9 @@ with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
     if senha_digitada == obter_senha_atual():
         st.success("Acesso liberado!")
         
-        aba_lista, aba_config = st.tabs(["📋 Lista de Convidados", "🔑 Alterar Senha"])
+        aba_lista, aba_config = st.tabs(["📋 Lista Completa (Admin)", "🔑 Alterar Senha"])
         
         with aba_lista:
-            # Mostra a tabela completa com os índices à esquerda
             st.dataframe(df_resultados)
             
             csv_download = df_resultados.to_csv(index=False).encode('utf-8')
@@ -134,7 +144,6 @@ with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
             st.divider()
             st.write("🗑️ **Remover um registro (ex: testes ou votos duplicados):**")
             
-            # Só mostra a opção de apagar se existir alguma linha na tabela
             if not df_resultados.empty:
                 opcoes_apagar = [
                     f"{idx} - {row['Nome']} ({row['Presenca']})" 
