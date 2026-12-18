@@ -18,15 +18,15 @@ def carregar_dados():
     else:
         return pd.DataFrame(columns=["Data_Hora", "Nome", "Presenca", "Opcao_Rateio", "Observacao"])
 
-# Função que lê a senha atual salva no servidor (ou define "natal2026" como padrão inicial)
+# Lê a senha atual salva no servidor (ou define "natal2026" como padrão inicial)
 def obter_senha_atual():
     if os.path.exists(ARQUIVO_SENHA):
         with open(ARQUIVO_SENHA, "r", encoding="utf-8") as f:
-            return f.read().strip() # .strip() remove espaços ou quebras de linha acidentais
+            return f.read().strip()
     else:
-        return "natal2026" # Senha padrão da primeira vez que o site rodar
+        return "natal2026"
 
-# Função que salva a nova senha no ficheiro
+# Salva a nova senha no ficheiro
 def salvar_nova_senha(nova_senha):
     with open(ARQUIVO_SENHA, "w", encoding="utf-8") as f:
         f.write(nova_senha.strip())
@@ -109,20 +109,20 @@ else:
 
 st.divider()
 
-# --- ÁREA DO ORGANIZADOR COM TROCA DE SENHA ---
+# --- ÁREA DO ORGANIZADOR (COM EXCLUSÃO DE REGISTROS E TROCA DE SENHA) ---
 
 with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
     senha_digitada = st.text_input("Digite a senha de administrador:", type="password")
     
-    # Compara o que foi digitado com o que está guardado no ficheiro de senha
     if senha_digitada == obter_senha_atual():
         st.success("Acesso liberado!")
         
-        # Cria duas abas internas para organizar melhor o painel
         aba_lista, aba_config = st.tabs(["📋 Lista de Convidados", "🔑 Alterar Senha"])
         
         with aba_lista:
+            # Mostra a tabela completa com os índices à esquerda
             st.dataframe(df_resultados)
+            
             csv_download = df_resultados.to_csv(index=False).encode('utf-8')
             st.download_button(
                 label="📥 Baixar Lista Completa (CSV)",
@@ -131,9 +131,28 @@ with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
                 mime="text/csv"
             )
             
+            st.divider()
+            st.write("🗑️ **Remover um registro (ex: testes ou votos duplicados):**")
+            
+            # Só mostra a opção de apagar se existir alguma linha na tabela
+            if not df_resultados.empty:
+                opcoes_apagar = [
+                    f"{idx} - {row['Nome']} ({row['Presenca']})" 
+                    for idx, row in df_resultados.iterrows()
+                ]
+                
+                item_selecionado = st.selectbox("Selecione quem deseja remover:", opcoes_apagar)
+                
+                if st.button("Apagar Registro Selecionado"):
+                    indice_para_apagar = int(item_selecionado.split(" - ")[0])
+                    df_limpo = df_resultados.drop(indice_para_apagar)
+                    df_limpo.to_csv(ARQUIVO_DADOS, index=False)
+                    
+                    st.success("Registro apagado! Atualizando a tabela...")
+                    st.rerun()
+            
         with aba_config:
             st.write("Defina uma nova senha de acesso para este painel:")
-            # Formulário específico para troca de senha
             with st.form("form_trocar_senha"):
                 nova_senha = st.text_input("Nova senha:", type="password")
                 confirma_senha = st.text_input("Confirme a nova senha:", type="password")
@@ -150,4 +169,3 @@ with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
                         
     elif senha_digitada != "":
         st.error("Senha incorreta.")
-
