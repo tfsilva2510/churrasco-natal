@@ -1,33 +1,24 @@
 import streamlit as st
 import pandas as pd
-import os
 from datetime import datetime
+from streamlit_gsheets import GSheetsConnection
 
 # Configuração da página
 st.set_page_config(page_title="Churrasco de Natal", page_icon="🎄")
 
-# Nomes dos ficheiros de armazenamento
-ARQUIVO_DADOS = "dados_churrasco.csv"
-ARQUIVO_SENHA = "senha_admin.txt"
+# Conecta com a Planilha Google configurada nos Secrets
+conn = st.connection("gsheets", type=GSheetsConnection)
 
 # --- FUNÇÕES DE SUPORTE ---
 
 def carregar_dados():
-    if os.path.exists(ARQUIVO_DADOS):
-        return pd.read_csv(ARQUIVO_DADOS)
-    else:
-        return pd.DataFrame(columns=["Data_Hora", "Nome", "Presenca", "Opcao_Rateio", "Observacao"])
+    # Lê a primeira aba (worksheet=0) em tempo real (ttl=0)
+    df = conn.read(worksheet=0, ttl=0)
+    return df.dropna(how="all")
 
-def obter_senha_atual():
-    if os.path.exists(ARQUIVO_SENHA):
-        with open(ARQUIVO_SENHA, "r", encoding="utf-8") as f:
-            return f.read().strip()
-    else:
-        return "natal2026"
-
-def salvar_nova_senha(nova_senha):
-    with open(ARQUIVO_SENHA, "w", encoding="utf-8") as f:
-        f.write(nova_senha.strip())
+def salvar_dados(df_atualizado):
+    # Atualiza a primeira aba (worksheet=0) da planilha com os novos dados
+    conn.update(worksheet=0, data=df_atualizado)
 
 # --- INTERFACE PRINCIPAL ---
 
@@ -83,8 +74,9 @@ with st.form("formulario_churrasco"):
             }])
             
             df_atualizado = pd.concat([df_atual, nova_linha], ignore_index=True)
-            df_atualizado.to_csv(ARQUIVO_DADOS, index=False)
-            st.success(f"Boa, {nome}! Presença ('{vai_ir}') e voto registrados com sucesso!")
+            salvar_dados(df_atualizado)
+            st.success(f"Boa, {nome}! Presença ('{vai_ir}') e voto gravados na nuvem com sucesso!")
+            st.rerun()
 
 st.divider()
 
@@ -105,76 +97,47 @@ if not df_resultados.empty:
         st.write("Ainda não há votos válidos de participantes confirmados.")
         
     st.subheader("👥 Quem já respondeu e o que votou")
-    
-    # Filtra apenas as colunas que queremos mostrar publicamente
     df_publico = df_resultados[["Nome", "Presenca", "Opcao_Rateio"]].copy()
-    
-    # Renomeia as colunas para ficarem visualmente mais bonitas na tela
     df_publico.columns = ["Convidado", "Presença", "Opção Escolhida"]
-    
-    # Exibe a tabela ocupando a largura total (use_container_width) e sem os números de linha (hide_index)
-    st.dataframe(df_publico, use_container_width=True, hide_index=True)
-    
+    st.dataframe(df_publico, width="stretch", hide_index=True)
 else:
     st.write("Nenhum voto registrado ainda. Seja o primeiro a responder acima!")
 
 st.divider()
 
-# --- ÁREA DO ORGANIZADOR (COM EXCLUSÃO DE REGISTROS E TROCA DE SENHA) ---
+# --- ÁREA DO ORGANIZADOR ---
 
 with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
     senha_digitada = st.text_input("Digite a senha de administrador:", type="password")
     
-    if senha_digitada == obter_senha_atual():
+    # Compara com a senha fixa salva nos Secrets do Streamlit
+    if senha_digitada == st.secrets["SENHA_ADMIN"]:
         st.success("Acesso liberado!")
+        st.dataframe(df_resultados)
         
-        aba_lista, aba_config = st.tabs(["📋 Lista Completa (Admin)", "🔑 Alterar Senha"])
+        csv_download = df_resultados.to_csv(index=False).encode('utf-8')
+        st.download_button(
+            label="📥 Baixar Lista Completa (CSV)",
+            data=csv_download,
+            file_name="lista_churrasco_natal.csv",
+            mime="text/csv"
+        )
         
-        with aba_lista:
-            st.dataframe(df_resultados)
+        st.divider()
+        st.write("🗑️ **Remover um registro:**")
+        if not df_resultados.empty:
+            opcoes_apagar = [
+                f"{idx} - {row['Nome']} ({row['Presenca']})" 
+                for idx, row in df_resultados.iterrows()
+            ]
+            item_selecionado = st.selectbox("Selecione quem deseja remover:", opcoes_apagar)
             
-            csv_download = df_resultados.to_csv(index=False).encode('utf-8')
-            st.download_button(
-                label="📥 Baixar Lista Completa (CSV)",
-                data=csv_download,
-                file_name="lista_churrasco_natal.csv",
-                mime="text/csv"
-            )
-            
-            st.divider()
-            st.write("🗑️ **Remover um registro (ex: testes ou votos duplicados):**")
-            
-            if not df_resultados.empty:
-                opcoes_apagar = [
-                    f"{idx} - {row['Nome']} ({row['Presenca']})" 
-                    for idx, row in df_resultados.iterrows()
-                ]
+            if st.button("Apagar Registro Selecionado"):
+                indice_para_apagar = int(item_selecionado.split(" - ")[0])
+                df_limpo = df_resultados.drop(indice_para_apagar)
+                salvar_dados(df_limpo)
+                st.success("Registro apagado da planilha!")
+                st.rerun()
                 
-                item_selecionado = st.selectbox("Selecione quem deseja remover:", opcoes_apagar)
-                
-                if st.button("Apagar Registro Selecionado"):
-                    indice_para_apagar = int(item_selecionado.split(" - ")[0])
-                    df_limpo = df_resultados.drop(indice_para_apagar)
-                    df_limpo.to_csv(ARQUIVO_DADOS, index=False)
-                    
-                    st.success("Registro apagado! Atualizando a tabela...")
-                    st.rerun()
-            
-        with aba_config:
-            st.write("Defina uma nova senha de acesso para este painel:")
-            with st.form("form_trocar_senha"):
-                nova_senha = st.text_input("Nova senha:", type="password")
-                confirma_senha = st.text_input("Confirme a nova senha:", type="password")
-                btn_salvar_senha = st.form_submit_button("Salvar Nova Senha")
-                
-                if btn_salvar_senha:
-                    if nova_senha.strip() == "":
-                        st.error("A senha não pode ficar em branco.")
-                    elif nova_senha != confirma_senha:
-                        st.error("As senhas não coincidem. Tente novamente.")
-                    else:
-                        salvar_nova_senha(nova_senha)
-                        st.success("✅ Senha alterada com sucesso! Use a nova senha no próximo acesso.")
-                        
     elif senha_digitada != "":
         st.error("Senha incorreta.")
