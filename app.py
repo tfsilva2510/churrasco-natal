@@ -12,12 +12,10 @@ conn = st.connection("gsheets", type=GSheetsConnection)
 # --- FUNÇÕES DE SUPORTE ---
 
 def carregar_dados():
-    # Lê a primeira aba (worksheet=0) em tempo real (ttl=0)
     df = conn.read(worksheet=0, ttl=0)
     return df.dropna(how="all")
 
 def salvar_dados(df_atualizado):
-    # Atualiza a primeira aba (worksheet=0) da planilha com os novos dados
     conn.update(worksheet=0, data=df_atualizado)
 
 # --- INTERFACE PRINCIPAL ---
@@ -29,10 +27,11 @@ st.divider()
 
 st.subheader("📍 Informações e Logística")
 st.info("""
-* **Data:** 24 de Dezembro
+* **Data:** 24 de Dezembro (Quinta-feira)
 * **Horário:** A partir das 20:00h
 * **Local:** Rua Major Mota, nº 5, Apartamento 1º Esq - Póvoa de Varzim
 * **Como chegar:** [📍Abrir localização no Google Maps] https://maps.app.goo.gl/EDaSupitM6PT39Zw8
+
 
 **Como vamos dividir os custos? Vote abaixo na sua preferência:**
 1. **Vaquinha prévia (Valor fixo):** Estipulamos um valor por pessoa, juntamos o dinheiro antes e compramos o que der com o total arrecadado.
@@ -45,39 +44,56 @@ st.divider()
 # Formulário de Confirmação + Votação
 st.subheader("🗳️ Confirme a presença e vote no formato")
 
-with st.form("formulario_churrasco"):
-    nome = st.text_input("Seu Nome:")
-    vai_ir = st.selectbox("Você vai comparecer?", ["Sim, com certeza!", "Talvez", "Infelizmente não poderei"])
-    
-    opcao_voto = st.radio(
-        "Qual formato você prefere para a comida e bebida?",
-        [
-            "1. Vaquinha prévia (valor fixo estipulado)",
-            "2. Você compra tudo e dividimos a conta depois",
-            "3. Cada um leva o seu Kit (Carne + Bebida)"
-        ]
-    )
-    
-    obs = st.text_input("Alguma sugestão de valor para a vaquinha ou observação? (Opcional)")
-    enviado = st.form_submit_button("Enviar Resposta e Voto")
+# Verifica se este navegador já enviou uma resposta nesta sessão
+if st.session_state.get("ja_votou", False):
+    st.success("✅ Obrigado! A sua resposta e o seu voto já foram registados.")
+    st.info("Caso precise alterar o seu voto, peça ao organizador para remover o registo anterior.")
+else:
+    with st.form("formulario_churrasco"):
+        nome = st.text_input("Seu Nome e Sobrenome:")
+        vai_ir = st.selectbox("Você vai comparecer?", ["Sim, com certeza!", "Talvez", "Infelizmente não poderei"])
+        
+        opcao_voto = st.radio(
+            "Qual formato você prefere para a comida e bebida?",
+            [
+                "1. Vaquinha prévia (valor fixo estipulado)",
+                "2. Você compra tudo e dividimos a conta depois",
+                "3. Cada um leva o seu Kit (Carne + Bebida)"
+            ]
+        )
+        
+        obs = st.text_input("Alguma sugestão de valor para a vaquinha ou observação? (Opcional)")
+        enviado = st.form_submit_button("Enviar Resposta e Voto")
 
-    if enviado:
-        if nome.strip() == "":
-            st.error("⚠️ Por favor, digite o seu nome antes de enviar!")
-        else:
-            df_atual = carregar_dados()
-            nova_linha = pd.DataFrame([{
-                "Data_Hora": datetime.now().strftime("%d/%m %H:%M"),
-                "Nome": nome,
-                "Presenca": vai_ir,
-                "Opcao_Rateio": opcao_voto,
-                "Observacao": obs
-            }])
+        if enviado:
+            nome_limpo = nome.strip()
             
-            df_atualizado = pd.concat([df_atual, nova_linha], ignore_index=True)
-            salvar_dados(df_atualizado)
-            st.success(f"Boa, {nome}! Presença ('{vai_ir}') e voto gravados na nuvem com sucesso!")
-            st.rerun()
+            if nome_limpo == "":
+                st.error("⚠️ Por favor, digite o seu nome antes de enviar!")
+            else:
+                df_atual = carregar_dados()
+                
+                # Cria uma lista com todos os nomes já registados em letras minúsculas
+                nomes_existentes = df_atual["Nome"].astype(str).str.strip().str.lower().tolist()
+                
+                # Verifica se o nome digitado já existe na planilha
+                if nome_limpo.lower() in nomes_existentes:
+                    st.warning(f"⚠️ O nome '{nome_limpo}' já consta na lista de votos! Cada pessoa pode votar apenas uma vez.")
+                else:
+                    nova_linha = pd.DataFrame([{
+                        "Data_Hora": datetime.now().strftime("%d/%m %H:%M"),
+                        "Nome": nome_limpo,
+                        "Presenca": vai_ir,
+                        "Opcao_Rateio": opcao_voto,
+                        "Observacao": obs
+                    }])
+                    
+                    df_atualizado = pd.concat([df_atual, nova_linha], ignore_index=True)
+                    salvar_dados(df_atualizado)
+                    
+                    # Marca na memória do navegador que esta pessoa já votou
+                    st.session_state["ja_votou"] = True
+                    st.rerun()
 
 st.divider()
 
@@ -111,7 +127,6 @@ st.divider()
 with st.expander("🔒 Área do Organizador (Acesso Restrito)"):
     senha_digitada = st.text_input("Digite a senha de administrador:", type="password")
     
-    # Compara com a senha fixa salva nos Secrets do Streamlit
     if senha_digitada == st.secrets["SENHA_ADMIN"]:
         st.success("Acesso liberado!")
         st.dataframe(df_resultados)
